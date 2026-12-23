@@ -1,0 +1,133 @@
+# NID Card Originality Detector
+
+An offline, self-hosted system that checks whether a Bangladeshi National Identity (NID) card shown to a camera is a genuine, unaltered physical card. It calls no government or third-party API, and card data never leaves the server.
+
+> **Status: early development.** The card formats are confirmed and the data tooling works. The capture client, the API, the detection models and the verdict engine described below are **not built yet**. See [Project status](#project-status).
+
+## What it answers
+
+The system checks the **card**, not the person holding it.
+
+| In scope | Out of scope |
+|---|---|
+| Card images replayed on a screen | A genuine card presented by someone else |
+| Paper and laminated colour prints | A genuine card that was revoked or fraudulently issued |
+| PVC reprints with generic holographic foil | |
+| Swapped photos and edited text | |
+| Replayed sessions and, partly, injected video | |
+
+## Supported cards
+
+| Card | Checks | Best automatic verdict |
+|---|---|---|
+| **Smart NID** (PVC, chip, hologram, ghost photo, PDF417, MRZ) | All | `AUTHENTIC` |
+| **Old laminated NID** (paper in a pouch, PDF417) | Barcode, front text, presentation attacks, lamination, tampering | `MANUAL_REVIEW` |
+
+An old NID is printed paper in a pouch, which is physically the same as a laminated colour print. The system therefore never approves one automatically.
+
+## How it works
+
+1. **Guided capture.** A mobile web app takes a front photo, a 2 to 3 second clip while the user tilts the card as the server asks, and a back photo.
+2. **Capture integrity.** The server rejects reused sessions, replayed uploads and clips that do not match the requested tilt.
+3. **Card detection.** The card is located, flattened and classified by type and side.
+4. **Verification.** Five independent checks run on it:
+
+   | Check | Looks for |
+   |---|---|
+   | Tilt and optics | Hologram response, specular sweep and lamination sheen as the card moves |
+   | Presentation attacks | Screen moiré, print halftone, device bezels |
+   | Layout and security elements | Chip, emblem, background pattern, fonts and alignment |
+   | Machine-readable data | Agreement between front text, PDF417 barcode and MRZ |
+   | Tampering | Edited regions, and a main portrait that does not match the ghost photo |
+
+5. **Decision.** Fixed rules and hand-set weights combine the results.
+
+| Verdict | Meaning |
+|---|---|
+| `AUTHENTIC` | All required checks passed |
+| `MANUAL_REVIEW` | A person has to decide |
+| `REJECT` | Strong evidence of an attack or forgery |
+| `CAPTURE_RETRY` | Poor capture, such as blur or glare; limited to 3 retries |
+
+A check that cannot reach a result is reported as inconclusive, never as passed. End users see only the verdict and capture guidance; scores and reason codes go to operators.
+
+### Planned stack
+
+A FastAPI backend with ONNX Runtime on a single RTX 4050 (6 GB), YOLO11n for card and element detection, PaddleOCR for text, `zxing-cpp` for barcodes, and a PWA/WebRTC capture client.
+
+## Privacy
+
+Design requirements for the running system:
+
+- Images from automatic decisions are not deliberately saved.
+- Only manual-review evidence is stored, encrypted and deleted after 24 to 72 hours.
+- The audit log holds no images and no plain-text personal data. NID numbers are stored as keyed hashes.
+
+For development, card images, transcriptions and the catalogue stay **in a folder outside this repository**. Every card used needs its holder's consent. Never commit card data or paste tool output containing personal details.
+
+## Limitations
+
+- A competent forger can generate a matching front, barcode and MRZ. The barcode signature cannot be verified because no public key is available, so physical checks carry most of the load against forgery.
+- A web browser cannot prove that video frames came from a real camera.
+- The evaluation set is small (10 to 30 physical cards), so results will be reported as counts with confidence intervals, not as production guarantees.
+
+## Project status
+
+| Area | State |
+|---|---|
+| Card format confirmation (barcode and MRZ) | Done |
+| TD1 MRZ parser and check digits | Done |
+| Dataset inventory, holdout split and leakage checks | Done |
+| Draft region boxes from card templates | Done |
+| API, audit log and card detection | Planned |
+| Barcode, MRZ and front text cross-check | Planned |
+| Tamper, portrait and presentation attack models | Planned |
+| Tilt capture, review dashboard and final verdict policy | Planned |
+
+## Getting started
+
+Requires Python 3.12 or newer. Reading the MRZ from photos also needs [Tesseract](https://github.com/tesseract-ocr/tesseract).
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+pytest
+mypy
+```
+
+### Inspect card backs
+
+Shows what the barcode and MRZ contain. The output includes real personal data, so do not redirect it to a file.
+
+```powershell
+python -m nid_originality.inspect_cards FOLDER --confirm-mrz
+```
+
+### Manage the card dataset
+
+`FOLDER` holds the images, their `.gt.txt` transcriptions and `manifest.json` (card corners).
+
+```powershell
+python -m nid_originality.dataset inventory --data FOLDER   # count cards, refresh catalogue.csv
+python -m nid_originality.dataset split     --data FOLDER   # fix the holdout set
+python -m nid_originality.dataset check     --data FOLDER   # exits with 1 if work is unfinished
+```
+
+Run `check --data FOLDER --only leakage,catalogue,holdout` before any training. One physical card must never appear in both training and evaluation.
+
+### Draft region boxes
+
+```powershell
+python -m nid_originality.template_boxes --data FOLDER --preview PREVIEWS
+```
+
+Writes `rois.coco.json` for correction in CVAT or Label Studio. Run those tools locally, because the hosted versions would upload the cards.
+
+## Repository layout
+
+```
+src/nid_originality/     Python package
+tests/                   Tests
+nid_originality_plan.md  Engineering plan: threat model, architecture, evaluation
+```
