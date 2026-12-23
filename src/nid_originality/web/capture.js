@@ -20,6 +20,7 @@ const TEXT = {
   UNREADABLE_PHOTO: ["A photo could not be read. Take them again.", "একটি ছবি পড়া যায়নি। আবার তুলুন।"],
   REQUEST_TOO_LARGE: ["The photos are too large. Take them again.", "ছবির আকার বেশি বড়। আবার তুলুন।"],
   QUEUE_FULL: ["The service is busy. Try again in a moment.", "সার্ভার ব্যস্ত। একটু পরে আবার চেষ্টা করুন।"],
+  RATE_LIMITED: ["Too many tries. Wait a minute, then try again.", "অনেকবার চেষ্টা করা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।"],
   SEND_FAILED: ["The photos could not be sent. Try again.", "ছবি পাঠানো যায়নি। আবার চেষ্টা করুন।"],
 };
 const BUTTON = {

@@ -14,21 +14,16 @@ from fastapi import FastAPI, UploadFile
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from nid_originality.api import create_app
-from nid_originality.contract import OperatorResponse
-from nid_originality.engine import verify
-from synthetic import synthetic_card
+from conftest import Service
+from nid_originality.engine import Verification, verify
+from synthetic import photos, synthetic_card
 
 MB = 1024 * 1024
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT
 
 
-def photos() -> dict[str, tuple[str, bytes, str]]:
-    return {side: (f"{side}.jpg", synthetic_card(side), "image/jpeg") for side in ("front", "back")}
-
-
-def test_a_front_and_back_photo_get_a_manual_review_verdict() -> None:
-    with TestClient(create_app()) as client:
+def test_a_front_and_back_photo_get_a_manual_review_verdict(service: Service) -> None:
+    with service.start() as client:
         response = client.post("/v1/verifications", files=photos())
 
     assert response.status_code == 200
@@ -73,8 +68,8 @@ def large_photos() -> dict[str, tuple[str, bytes, str]]:
     return {side: (name, photo.ljust(2 * MB, b"\0"), kind) for side, (name, photo, kind) in photos().items()}
 
 
-def test_an_upload_over_1_mb_creates_no_temporary_file() -> None:
-    with TestClient(create_app()) as client:
+def test_an_upload_over_1_mb_creates_no_temporary_file(service: Service) -> None:
+    with service.start() as client:
         client.post("/v1/verifications", files=photos())  # so that first-use imports are not recorded
         with recording_written_files() as written:
             response = client.post("/v1/verifications", files=large_photos())
@@ -95,20 +90,20 @@ def test_the_recorder_would_notice_a_temporary_file() -> None:
     assert written != []
 
 
-def test_a_request_over_the_size_cap_is_refused_before_its_photos_are_read() -> None:
+def test_a_request_over_the_size_cap_is_refused_before_its_photos_are_read(service: Service) -> None:
     not_photos = {side: (f"{side}.jpg", bytes(3 * MB), "image/jpeg") for side in ("front", "back")}
 
-    with TestClient(create_app()) as client:
+    with service.start() as client:
         response = client.post("/v1/verifications", files=not_photos)
 
     assert response.status_code == 413
     assert response.json() == {"detail": "REQUEST_TOO_LARGE"}
 
 
-def test_an_oversized_request_that_does_not_declare_its_size_is_refused() -> None:
+def test_an_oversized_request_that_does_not_declare_its_size_is_refused(service: Service) -> None:
     chunks = (bytes(MB) for _ in range(7))
 
-    with TestClient(create_app()) as client:
+    with service.start() as client:
         response = client.post("/v1/verifications", content=chunks)
 
     assert response.status_code == 413
@@ -125,19 +120,19 @@ def test_an_oversized_request_that_does_not_declare_its_size_is_refused() -> Non
     ],
     ids=["no back", "not a form", "broken form", "not a photo", "cut-off photo"],
 )
-def test_an_upload_without_two_readable_photos_is_refused(upload: dict[str, Any], detail: str) -> None:
-    with TestClient(create_app()) as client:
+def test_an_upload_without_two_readable_photos_is_refused(service: Service, upload: dict[str, Any], detail: str) -> None:
+    with service.start() as client:
         response = client.post("/v1/verifications", **upload)
 
     assert response.status_code == 422
     assert response.json() == {"detail": detail}
 
 
-def test_a_photo_with_too_many_pixels_is_refused() -> None:
+def test_a_photo_with_too_many_pixels_is_refused(service: Service) -> None:
     output = io.BytesIO()
     Image.new("L", (10_000, 6_000)).save(output, "JPEG")
 
-    with TestClient(create_app()) as client:
+    with service.start() as client:
         response = client.post(
             "/v1/verifications", files=photos() | {"front": ("front.jpg", output.getvalue(), "image/jpeg")}
         )
@@ -146,15 +141,14 @@ def test_a_photo_with_too_many_pixels_is_refused() -> None:
     assert response.json() == {"detail": "UNREADABLE_PHOTO"}
 
 
-def test_a_full_queue_refuses_work_at_once_and_finishes_what_it_accepted() -> None:
+def test_a_full_queue_refuses_work_at_once_and_finishes_what_it_accepted(service: Service) -> None:
     may_finish = threading.Event()
 
-    def slow_verify(front: bytes, back: bytes) -> OperatorResponse:
+    def slow_verify(front: bytes, back: bytes) -> Verification:
         may_finish.wait(timeout=30)
         return verify(front, back)
 
-    app = create_app(verify=slow_verify, workers=1, max_waiting=1)
-    with TestClient(app) as client, ThreadPoolExecutor(3) as callers:
+    with service.start(verify=slow_verify, workers=1, max_waiting=1) as client, ThreadPoolExecutor(3) as callers:
         requests = [callers.submit(client.post, "/v1/verifications", files=photos()) for _ in range(3)]
         try:
             answered, accepted = wait(requests, timeout=20, return_when=FIRST_COMPLETED)
@@ -169,16 +163,16 @@ def test_a_full_queue_refuses_work_at_once_and_finishes_what_it_accepted() -> No
         assert client.post("/v1/verifications", files=photos()).status_code == 200
 
 
-def test_a_failed_job_frees_its_place_in_the_queue() -> None:
+def test_a_failed_job_frees_its_place_in_the_queue(service: Service) -> None:
     unreadable = photos() | {"back": ("back.jpg", b"not a photo", "image/jpeg")}
 
-    with TestClient(create_app(workers=1, max_waiting=0)) as client:
+    with service.start(workers=1, max_waiting=0) as client:
         assert client.post("/v1/verifications", files=unreadable).status_code == 422
         assert client.post("/v1/verifications", files=photos()).status_code == 200
 
 
-def test_the_capture_page_is_served() -> None:
-    with TestClient(create_app()) as client:
+def test_the_capture_page_is_served(service: Service) -> None:
+    with service.start() as client:
         page = client.get("/")
         script = client.get("/capture.js")
 

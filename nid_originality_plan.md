@@ -31,7 +31,7 @@ The system is only as strong as the attacks it is designed against. Every pillar
 | A6 | **Digitally edited card, printed and presented** | Yes | P4 (cross-field contradiction), P3 (font/baseline), P5 (tamper net trained on print-recaptured edits) | Medium — PDF417 and MRZ are public formats a competent forger can regenerate |
 | A7 | **Frame injection** (virtual camera, pre-recorded clip, direct API POST) | Partially | Capture-integrity layer (§4): one-time session nonce, randomised tilt challenge, frame continuity & timing checks | **Medium** — a browser cannot attest that frames came from a physical camera; a native app with device attestation is future work |
 | A8 | **Session replay** (resubmitting a previously accepted payload) | Yes | One-time nonce bound to session, payload hash de-duplication | Low |
-| A9 | **Threshold probing** (repeated retries to learn what passes) | Yes | Retry cap, minimal client response, rate limiting per API key / IP | Low |
+| A9 | **Threshold probing** (repeated retries to learn what passes) | Yes | Retry cap, minimal client response, rate limiting per IP | Low |
 | — | Genuine card presented by an impostor | **Out of scope** | Requires holder selfie / liveness match | — |
 | — | Genuine but revoked / fraudulently issued card | **Out of scope** | Requires EC database lookup | — |
 
@@ -50,7 +50,7 @@ flowchart TB
     end
 
     subgraph Backend["Self-Hosted Private Backend (FastAPI + GPU Worker on RTX 4050 6GB)"]
-        API["FastAPI Gateway<br/>TLS · API-Key Auth · Rate Limit · Size Cap · In-Memory Body"]
+        API["FastAPI Gateway<br/>TLS · Per-IP Rate Limit · Size Cap · In-Memory Body"]
         INT["Capture-Integrity Check<br/>Nonce · Challenge Match · Frame Continuity · Replay Hash"]
         Q["Bounded Job Queue (1-2 GPU workers)"]
 
@@ -72,8 +72,8 @@ flowchart TB
     subgraph Storage["Audit & Review Layer"]
         Audit["Pseudonymous Audit DB<br/>Verdict · Scores · Reason Codes · HMAC(NID)<br/>Model Hashes · Policy Version — no images, no plaintext PII"]
         Vault["Encrypted Review Vault (AES-256-GCM, 24-72h TTL)<br/>Manual Review Crops & Heatmaps Only"]
-        ReviewUI["Reviewer Dashboard"]
-        Status["Status Endpoint / Webhook"]
+        ReviewUI["Reviewer Dashboard (local port only)"]
+        Status["Status Endpoint"]
         Vault --> ReviewUI --> Status
     end
 
@@ -267,7 +267,7 @@ The end-user client receives only what it needs to act. Pillar scores and reason
 }
 ```
 
-### 8.3 Operator Response (authenticated operator scope)
+### 8.3 Operator Response (local review port only, no login)
 
 ```json
 {
@@ -299,8 +299,8 @@ The end-user client receives only what it needs to act. Pillar scores and reason
 ```
 
 ### 8.4 Manual Review Lifecycle
-- `MANUAL_REVIEW` is asynchronous: the caller polls `status_url` or registers a webhook.
-- A reviewer resolves the case as `AUTHENTIC` or `REJECT` within the TTL; the decision and reviewer ID are written to the audit log.
+- `MANUAL_REVIEW` is asynchronous: the caller polls `status_url`.
+- A reviewer resolves the case as `AUTHENTIC` or `REJECT` within the TTL; the decision and its time are written to the audit log. There are no logins, so the log does not show who decided.
 - If the TTL expires unreviewed, the status becomes `REVIEW_EXPIRED`, evidence is purged, and the caller must start a new session.
 - Reviewer decisions are **not** retained with images for training by default. Retaining labelled evidence requires a separate, explicit consent flag — a deliberate trade-off between privacy and model improvement.
 
@@ -313,9 +313,9 @@ The end-user client receives only what it needs to act. Pillar scores and reason
 - **Pseudonymous audit log**: `verification_id`, timestamp, `card_type`, `template_version`, verdict, pillar statuses & scores, reason codes, model hashes, policy version, and **`HMAC-SHA256(secret_key, normalized_NID)`** for duplicate/velocity checks. A plain salted hash is not used: NID numbers have a small search space and can be brute-forced once the salt is known, and per-record salts would break duplicate detection. The HMAC key is stored separately from the database. These records are still pseudonymous personal data and follow the same retention policy.
 - **Encrypted manual-review vault (24–72 h)**:
   - Used **only** for `MANUAL_REVIEW`.
-  - Stores dewarped front/back stills, selected tilt keyframes, and the tamper heatmap, encrypted with **AES-256-GCM** (per-record data key wrapped by a local key file / KMS).
-  - Hourly sweeper hard-deletes expired records; reviewers view images through short-lived signed endpoints with role-based access and access logging.
-- **API security**: per-client API keys, operator endpoints behind a separate role, rate limiting per key and per IP, request size cap.
+  - Stores dewarped front/back stills, selected tilt keyframes, and the tamper heatmap, encrypted with **AES-256-GCM** (per-record data key wrapped by a local key file created on first start).
+  - Hourly sweeper hard-deletes expired records; reviewers view images through short-lived links on the local review port, and each view is logged with the case and time.
+- **API security**: this is a demo system, so there are no API keys, logins or roles. The public port serves capture, verdicts and `status_url`, with rate limiting per IP and a request size cap. The operator response, review pages, images and decisions are served on a separate port that listens only on the computer running the service and must never be exposed through the tunnel.
 
 ---
 
@@ -380,7 +380,7 @@ The end-user client receives only what it needs to act. Pillar scores and reason
 
 ### Phase 4: Policy, Review, Evaluation & Hardening
 - Policy engine (§8) with thresholds set via cross-validation; Old NID cap.
-- Review vault, purge worker, status endpoint/webhook, and **Reviewer Dashboard** (side-by-side front/back, OCR vs. barcode vs. MRZ diff, portrait vs. ghost crops, tamper heatmap overlay, tilt-frame scrubber).
+- Review vault, purge worker, status endpoint, and **Reviewer Dashboard** on the local review port (side-by-side front/back, OCR vs. barcode vs. MRZ diff, portrait vs. ghost crops, tamper heatmap overlay, tilt-frame scrubber).
 - Full evaluation (§13), per-pillar ablation, VRAM and latency stress tests.
 - Demo preparation (§14).
 
@@ -417,7 +417,7 @@ With 10–30 physical cards, results are reported as **counts with 95 % confiden
 
 ## 14. Demo Plan
 
-- **Live flow**: genuine Smart NID → `AUTHENTIC`; screen replay → `REJECT`; colour print → `REJECT`; altered card → `MANUAL_REVIEW` with evidence in the Reviewer Dashboard; glare on barcode → `CAPTURE_RETRY` with guidance.
+- **Live flow**: genuine Smart NID → `AUTHENTIC`; screen replay → `REJECT`; colour print → `REJECT`; altered card → `MANUAL_REVIEW` with evidence in the Reviewer Dashboard, shown on the computer running the service; glare on barcode → `CAPTURE_RETRY` with guidance.
 - **Evidence views**: OVD response map across tilt frames, moiré spectrum, tamper heatmap, field-by-field cross-match diff.
 - **Fallback**: pre-recorded sessions of every scenario, replayable through the same API (with integrity checks switched to a clearly labelled demo mode), in case the live capture fails.
 - **Results**: the §13 tables and ablation, with the residual risks from §2 stated openly.

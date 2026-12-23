@@ -1,4 +1,4 @@
-"""The full answer an operator will get, which no HTTP route serves yet."""
+"""The full answer an operator gets."""
 
 import pytest
 from pydantic import ValidationError
@@ -11,7 +11,7 @@ PILLARS = ["optical_tilt", "presentation_attack", "layout_security", "machine_re
 
 
 def stub_result() -> OperatorResponse:
-    return verify(synthetic_card("front"), synthetic_card("back"))
+    return verify(synthetic_card("front"), synthetic_card("back")).response
 
 
 def test_every_check_that_does_not_exist_yet_is_inconclusive() -> None:
@@ -60,3 +60,14 @@ def test_risk_runs_from_0_to_1(risk: float) -> None:
 
     with pytest.raises(ValidationError, match="risk"):
         OperatorResponse.model_validate(result)
+
+
+@pytest.mark.parametrize("private", ["1234567890", "KARIM", "<pin>1</pin>"])
+def test_a_reason_code_cannot_carry_text_from_the_card(private: str) -> None:
+    result = stub_result().model_dump()
+    result["pillars"]["machine_readable"]["reason_codes"] = [private]
+
+    with pytest.raises(ValidationError, match="reason_codes") as refusal:
+        OperatorResponse.model_validate(result)
+
+    assert private not in str(refusal.value)

@@ -14,3 +14,8 @@ def synthetic_card(side: str) -> bytes:
     output = io.BytesIO()
     photo.save(output, "JPEG")
     return output.getvalue()
+
+
+def photos() -> dict[str, tuple[str, bytes, str]]:
+    """The files of a verification request."""
+    return {side: (f"{side}.jpg", synthetic_card(side), "image/jpeg") for side in ("front", "back")}

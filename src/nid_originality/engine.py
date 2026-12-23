@@ -2,6 +2,7 @@
 
 import io
 import secrets
+from dataclasses import dataclass, field
 
 from PIL import Image
 
@@ -12,15 +13,23 @@ from nid_originality.contract import (
     PillarResult,
     Pillars,
     PillarStatus,
+    ReasonCode,
     Verdict,
 )
 
-NOT_IMPLEMENTED = PillarResult(status=PillarStatus.INCONCLUSIVE, risk=None, reason_codes=["NOT_IMPLEMENTED"])
+NOT_IMPLEMENTED = PillarResult(status=PillarStatus.INCONCLUSIVE, risk=None, reason_codes=[ReasonCode.NOT_IMPLEMENTED])
 MAX_PHOTO_PIXELS = 50_000_000
 
 
 class UnreadablePhoto(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class Verification:
+    response: OperatorResponse
+    nid_number: str | None = field(default=None, repr=False)
+    """As decoded from the card. Only its HMAC may be stored."""
 
 
 def open_photo(data: bytes) -> Image.Image:
@@ -34,11 +43,11 @@ def open_photo(data: bytes) -> Image.Image:
     return photo
 
 
-def verify(front: bytes, back: bytes) -> OperatorResponse:
+def verify(front: bytes, back: bytes) -> Verification:
     """Raises UnreadablePhoto unless both are JPEG photos."""
     for photo in (front, back):
         open_photo(photo)
-    return OperatorResponse(
+    response = OperatorResponse(
         verification_id=f"ver_{secrets.token_hex(16)}",
         verdict=Verdict.MANUAL_REVIEW,
         card_type=CardType.UNKNOWN,
@@ -56,3 +65,4 @@ def verify(front: bytes, back: bytes) -> OperatorResponse:
         policy_version="stub",
         review_vault_ref=None,
     )
+    return Verification(response)

@@ -24,6 +24,12 @@ class PillarStatus(StrEnum):
     INCONCLUSIVE = "INCONCLUSIVE"
 
 
+class ReasonCode(StrEnum):
+    """A closed list, so that no text read from a card can reach the audit log as a reason."""
+
+    NOT_IMPLEMENTED = "NOT_IMPLEMENTED"
+
+
 class CardType(StrEnum):
     SMART_NID = "SMART_NID"
     OLD_NID = "OLD_NID"
@@ -31,14 +37,14 @@ class CardType(StrEnum):
 
 
 class Contract(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid", protected_namespaces=())
+    model_config = ConfigDict(frozen=True, extra="forbid", protected_namespaces=(), hide_input_in_errors=True)
 
 
 class PillarResult(Contract):
     status: PillarStatus
     risk: Risk | None
     """None when the pillar measured nothing."""
-    reason_codes: list[str]
+    reason_codes: list[ReasonCode]
 
 
 class Pillars(Contract):

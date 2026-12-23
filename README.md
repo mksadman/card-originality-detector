@@ -80,7 +80,8 @@ For development, card images, transcriptions and the catalogue stay **in a folde
 | Dataset inventory, holdout split and leakage checks | Done |
 | Draft region boxes from card templates | Done |
 | Capture page and API, with a stub verdict | Done |
-| API access control, audit log and card detection | Planned |
+| Rate limit and audit log | Done |
+| Card detection | Planned |
 | Barcode, MRZ and front text cross-check | Planned |
 | Tamper, portrait and presentation attack models | Planned |
 | Tilt capture, review dashboard and final verdict policy | Planned |
@@ -111,17 +112,33 @@ Open <http://localhost:8000> on the same computer. Phones allow the camera only 
 
 Open the `https://....trycloudflare.com` link it prints. The link is new each time and stops working when you press Ctrl+C. While it runs, anyone with the link can use the service, and photos pass through Cloudflare.
 
-`POST /v1/verifications` takes a form with two JPEG files, `front` and `back`, 6 MB in total:
+The full evidence is served on a separate port, 8001, that only this computer can reach. `phone.ps1` starts it too, without exposing it. Otherwise, run it in a second terminal:
+
+```powershell
+uvicorn --factory nid_originality.api:create_review_app --port 8001
+```
+
+`POST /v1/verifications` takes a form with two JPEG files, `front` and `back`, 6 MB in total. Each IP address may make 30 requests a minute. On the review port, `GET /v1/operator/verifications/{verification_id}` returns the full evidence. There are no logins, so do not expose that port.
 
 | Status | `detail` | Meaning |
 |---|---|---|
-| 200 | | The verdict |
+| 200 | | The verdict, or the evidence |
+| 404 | `UNKNOWN_VERIFICATION` | No such verification |
 | 413 | `REQUEST_TOO_LARGE` | Over 6 MB |
 | 422 | `FRONT_AND_BACK_REQUIRED` | A photo is missing or the form is broken |
 | 422 | `UNREADABLE_PHOTO` | Not a complete JPEG, or over 50 megapixels |
+| 429 | `RATE_LIMITED` | Too many requests; try again after `Retry-After` seconds |
+| 500 | `VERIFICATION_FAILED` | A check broke; the log says where, without card data |
 | 503 | `QUEUE_FULL` | Busy; try again after `Retry-After` seconds |
 
 The `status_url` in the answer does not work yet.
+
+| Setting | Default | Holds |
+|---|---|---|
+| `NID_SECRETS` | `~/.nid-originality/secrets` | `hmac.key`, created on first start |
+| `NID_AUDIT_DB` | `~/.nid-originality/audit/audit.db` | One record per verification |
+
+Back up `hmac.key`, but never together with the audit database: with both, NID numbers can be recovered by guessing.
 
 ### Inspect card backs
 
