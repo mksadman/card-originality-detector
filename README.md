@@ -2,7 +2,7 @@
 
 An offline, self-hosted system that checks whether a Bangladeshi National Identity (NID) card shown to a camera is a genuine, unaltered physical card. It calls no government or third-party API, and card data never leaves the server.
 
-> **Status: early development.** The card formats are confirmed and the data tooling works. The capture client, the API, the detection models and the verdict engine described below are **not built yet**. See [Project status](#project-status).
+> **Status: early development.** A phone can photograph a card and get an answer from the server, but no check runs yet, so the answer is always `MANUAL_REVIEW`. The detection models and the verdict engine described below are **not built yet**. See [Project status](#project-status).
 
 ## What it answers
 
@@ -79,7 +79,8 @@ For development, card images, transcriptions and the catalogue stay **in a folde
 | TD1 MRZ parser and check digits | Done |
 | Dataset inventory, holdout split and leakage checks | Done |
 | Draft region boxes from card templates | Done |
-| API, audit log and card detection | Planned |
+| Capture page and API, with a stub verdict | Done |
+| API access control, audit log and card detection | Planned |
 | Barcode, MRZ and front text cross-check | Planned |
 | Tamper, portrait and presentation attack models | Planned |
 | Tilt capture, review dashboard and final verdict policy | Planned |
@@ -95,6 +96,32 @@ pip install -e ".[dev]"
 pytest
 mypy
 ```
+
+### Run the service
+
+```powershell
+uvicorn --factory nid_originality.api:create_app
+```
+
+Open <http://localhost:8000> on the same computer. Phones allow the camera only over HTTPS, so for a phone run this instead (needs [cloudflared](https://github.com/cloudflare/cloudflared)):
+
+```powershell
+.\phone.ps1
+```
+
+Open the `https://....trycloudflare.com` link it prints. The link is new each time and stops working when you press Ctrl+C. While it runs, anyone with the link can use the service, and photos pass through Cloudflare.
+
+`POST /v1/verifications` takes a form with two JPEG files, `front` and `back`, 6 MB in total:
+
+| Status | `detail` | Meaning |
+|---|---|---|
+| 200 | | The verdict |
+| 413 | `REQUEST_TOO_LARGE` | Over 6 MB |
+| 422 | `FRONT_AND_BACK_REQUIRED` | A photo is missing or the form is broken |
+| 422 | `UNREADABLE_PHOTO` | Not a complete JPEG, or over 50 megapixels |
+| 503 | `QUEUE_FULL` | Busy; try again after `Retry-After` seconds |
+
+The `status_url` in the answer does not work yet.
 
 ### Inspect card backs
 

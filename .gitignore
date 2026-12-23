@@ -31,9 +31,29 @@ htmlcov/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
 
 # Card images, datasets, model weights and audit logs
 /data/
+/datasets/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.heic
+*.heif
+*.tif
+*.tiff
+*.bmp
+*.gt.txt
+*.coco.json
+catalogue.csv
+holdout.txt
+*.safetensors
 *.onnx
 *.pt
 *.pth

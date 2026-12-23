@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NID card check</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font: 1.125rem/1.5 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #0d1412; color: #f2f6f4; }
+  p { margin: 0; }
+  button {
+    min-height: 3.25rem; padding: .5rem 2rem; border: 0; border-radius: 2rem;
+    background: #35c08a; color: #06140e; font: inherit; font-weight: 600; white-space: nowrap;
+  }
+  button:disabled { opacity: .5; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+  #panel { max-width: 28rem; padding: 1.5rem; display: grid; gap: 1.5rem; justify-items: center; text-align: center; }
+
+  /* The whole camera frame stays visible, so the guide shows what is really captured. */
+  #camera {
+    --ratio: .5625;
+    position: relative; overflow: hidden;
+    width: min(100vw, calc(100dvh * var(--ratio))); aspect-ratio: var(--ratio);
+  }
+  video { width: 100%; height: 100%; display: block; }
+  /* ISO ID-1 card, 85.60 x 53.98 mm, as large as the frame allows. */
+  #guide {
+    position: absolute; inset: 0; margin: auto;
+    width: min(94%, calc(149% / var(--ratio))); aspect-ratio: 85.6 / 53.98;
+    border: 3px solid #35c08a; border-radius: 3.7% / 5.9%; box-shadow: 0 0 0 200vmax #0009;
+  }
+  #prompt, #shutter { position: fixed; left: 50%; transform: translateX(-50%); }
+  #prompt { top: max(1rem, env(safe-area-inset-top)); width: 90%; text-align: center; }
+  #shutter { bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+  #lens {
+    position: fixed; right: 1rem; bottom: calc(max(1.5rem, env(safe-area-inset-bottom)) + 4.25rem);
+    width: 3.25rem; padding: 0; background: #24302b; color: inherit;
+  }
+</style>
+</head>
+<body>
+<main>
+  <section id="panel">
+    <p id="message" role="status"></p>
+    <button id="action"></button>
+  </section>
+  <section id="camera" hidden>
+    <video id="video" autoplay muted playsinline></video>
+    <div id="guide"></div>
+    <p id="prompt" role="status"></p>
+    <button id="shutter"></button>
+    <button id="lens" aria-label="Switch camera · ক্যামেরা বদলান" hidden>⟲</button>
+  </section>
+</main>
+<script type="module" src="capture.js"></script>
+</body>
+</html>

@@ -6,13 +6,16 @@ build-backend = "setuptools.build_meta"
 name = "nid-originality"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["numpy", "pillow", "zxing-cpp>=3"]
+dependencies = ["fastapi", "numpy", "pillow", "python-multipart", "uvicorn", "zxing-cpp>=3"]
 
 [project.optional-dependencies]
-dev = ["mypy", "pytest"]
+dev = ["httpx2", "mypy", "pytest"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+nid_originality = ["web/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
