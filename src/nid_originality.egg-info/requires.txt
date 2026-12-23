@@ -1,0 +1,7 @@
+numpy
+pillow
+zxing-cpp>=3
+
+[dev]
+mypy
+pytest
